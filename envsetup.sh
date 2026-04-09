@@ -14,15 +14,15 @@ export SDK_LAYOUT="${SDK_LAYOUT:-current}"
 sdk_use_current_layout() {
     export ATF_DIR="${ATF_DIR:-${SDK_TOP}/boot/arm-trusted-firmware}"
     export UBOOT_DIR="${UBOOT_DIR:-${SDK_TOP}/boot/u-boot-2026.01}"
-    export LINUX_DIR="${LINUX_DIR:-${SDK_TOP}/linux-6.18.15}"
-    export BUILDROOT_DIR="${BUILDROOT_DIR:-${SDK_TOP}/buildroot-2025.02.12}"
+    export LINUX_DIR="${LINUX_DIR:-${SDK_TOP}/linux-6.18}"
+    export BUILDROOT_DIR="${BUILDROOT_DIR:-${SDK_TOP}/buildroot-2025.02}"
 }
 
 sdk_use_repo_layout() {
     export ATF_DIR="${ATF_DIR:-${SDK_TOP}/boot/arm-trusted-firmware}"
-    export UBOOT_DIR="${UBOOT_DIR:-${SDK_TOP}/boot/u-boot}"
-    export LINUX_DIR="${LINUX_DIR:-${SDK_TOP}/linux}"
-    export BUILDROOT_DIR="${BUILDROOT_DIR:-${SDK_TOP}/buildroot}"
+    export UBOOT_DIR="${UBOOT_DIR:-${SDK_TOP}/boot/u-boot-2026.01}"
+    export LINUX_DIR="${LINUX_DIR:-${SDK_TOP}/linux-6.18}"
+    export BUILDROOT_DIR="${BUILDROOT_DIR:-${SDK_TOP}/buildroot-2025.02}"
 }
 
 sdk_show_paths() {
@@ -52,4 +52,3 @@ case "${SDK_LAYOUT}" in
 esac
 
 unset _sdk_env_dir
-
