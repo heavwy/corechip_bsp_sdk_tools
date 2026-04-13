@@ -1,3 +1,9 @@
+# GCC aarch64 cross-compiler toolchain (downloaded by envsetup.sh)
+arm-gnu-toolchain-*/
 arm-gnu-toolchain-*.tar.xz
 arm-gnu-toolchain-*.tar.xz.asc
 arm-gnu-toolchain-*.tar.xz.sha256asc
+
+# upgrade_tool extracted directory
+upgrade_tool_v*/
+!upgrade_tool_v*.tgz
