@@ -60,66 +60,159 @@ sdk_install_host_deps
 # ── end host dependencies ──────────────────────────────────────────────
 
 # ── GCC 13.2 aarch64 cross-compiler toolchain ──────────────────────────
-_GCC_VER="13.2.rel1"
-_GCC_TOOLCHAIN_NAME="arm-gnu-toolchain-${_GCC_VER}-x86_64-aarch64-none-linux-gnu"
+# Official download page:
+# https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads
+#
+# This SDK uses Arm GNU Toolchain 13.2.Rel1 for the official
+# `aarch64-none-linux-gnu` target. To be compatible with common ATF/U-Boot
+# examples, envsetup also exposes `aarch64-linux-gnu-*` wrapper names.
+_GCC_VER="${SDK_GCC_VER:-13.2.rel1}"
+_GCC_OFFICIAL_TRIPLE="aarch64-none-linux-gnu"
+_GCC_COMPAT_TRIPLE="aarch64-linux-gnu"
+_GCC_TOOLCHAIN_NAME="arm-gnu-toolchain-${_GCC_VER}-x86_64-${_GCC_OFFICIAL_TRIPLE}"
 _GCC_TARBALL="${_GCC_TOOLCHAIN_NAME}.tar.xz"
 _GCC_URL="https://developer.arm.com/-/media/files/downloads/gnu/${_GCC_VER}/binrel/${_GCC_TARBALL}"
-# The archive extracts with "Rel1" (capital R) instead of "rel1"
-_GCC_EXTRACT_DIR="arm-gnu-toolchain-13.2.Rel1-x86_64-aarch64-none-linux-gnu"
+# The archive extracts with "Rel1" (capital R) instead of "rel1".
+_GCC_EXTRACT_DIR="arm-gnu-toolchain-13.2.Rel1-x86_64-${_GCC_OFFICIAL_TRIPLE}"
 _GCC_INSTALL_DIR="${TOOLS_DIR}/${_GCC_EXTRACT_DIR}"
+_GCC_COMPAT_BIN_DIR="${TOOLS_DIR}/toolchain-compat/bin"
+
+sdk_prepend_path() {
+    local dir="$1"
+    case ":${PATH}:" in
+        *":${dir}:"*) ;;
+        *) export PATH="${dir}:${PATH}" ;;
+    esac
+}
+
+sdk_download_file() {
+    local url="$1"
+    local output="$2"
+
+    if command -v wget &>/dev/null; then
+        wget -q --show-progress -O "${output}" "${url}" || {
+            echo "[toolchain] ERROR: wget download failed: ${url}" >&2
+            return 1
+        }
+    elif command -v curl &>/dev/null; then
+        curl -L --progress-bar -o "${output}" "${url}" || {
+            echo "[toolchain] ERROR: curl download failed: ${url}" >&2
+            return 1
+        }
+    else
+        echo "[toolchain] ERROR: neither wget nor curl is available." >&2
+        return 1
+    fi
+}
+
+sdk_setup_toolchain_compat() {
+    local tool
+    local tool_name
+    local compat_name
+
+    mkdir -p "${_GCC_COMPAT_BIN_DIR}" || {
+        echo "[toolchain] ERROR: cannot create ${_GCC_COMPAT_BIN_DIR}" >&2
+        return 1
+    }
+
+    for tool in "${_GCC_INSTALL_DIR}/bin/${_GCC_OFFICIAL_TRIPLE}-"*; do
+        [[ -f "${tool}" ]] || continue
+        tool_name="$(basename "${tool}")"
+        compat_name="${tool_name/#${_GCC_OFFICIAL_TRIPLE}-/${_GCC_COMPAT_TRIPLE}-}"
+        ln -snf "${tool}" "${_GCC_COMPAT_BIN_DIR}/${compat_name}" || {
+            echo "[toolchain] ERROR: failed to create compatibility link ${compat_name}" >&2
+            return 1
+        }
+    done
+
+    sdk_prepend_path "${_GCC_COMPAT_BIN_DIR}"
+}
 
 sdk_setup_toolchain() {
-    # Already extracted – just configure
-    if [[ -x "${_GCC_INSTALL_DIR}/bin/aarch64-none-linux-gnu-gcc" ]]; then
+    if [[ -x "${_GCC_INSTALL_DIR}/bin/${_GCC_OFFICIAL_TRIPLE}-gcc" ]]; then
         echo "[toolchain] GCC ${_GCC_VER} aarch64 toolchain found."
     else
         echo "[toolchain] GCC ${_GCC_VER} aarch64 toolchain not found, setting up..."
+        echo "[toolchain] Download URL: ${_GCC_URL}"
 
-        # Download if tarball is missing
         if [[ ! -f "${TOOLS_DIR}/${_GCC_TARBALL}" ]]; then
             echo "[toolchain] Downloading ${_GCC_TARBALL} ..."
-            if command -v wget &>/dev/null; then
-                wget -q --show-progress -O "${TOOLS_DIR}/${_GCC_TARBALL}" "${_GCC_URL}" || {
-                    echo "[toolchain] ERROR: wget download failed." >&2
-                    return 1
-                }
-            elif command -v curl &>/dev/null; then
-                curl -L --progress-bar -o "${TOOLS_DIR}/${_GCC_TARBALL}" "${_GCC_URL}" || {
-                    echo "[toolchain] ERROR: curl download failed." >&2
-                    return 1
-                }
-            else
-                echo "[toolchain] ERROR: neither wget nor curl is available." >&2
-                return 1
-            fi
+            sdk_download_file "${_GCC_URL}" "${TOOLS_DIR}/${_GCC_TARBALL}" || return 1
         fi
 
-        # Extract
         echo "[toolchain] Extracting ${_GCC_TARBALL} ..."
         tar -xf "${TOOLS_DIR}/${_GCC_TARBALL}" -C "${TOOLS_DIR}" || {
             echo "[toolchain] ERROR: extraction failed." >&2
             return 1
         }
 
-        if [[ ! -x "${_GCC_INSTALL_DIR}/bin/aarch64-none-linux-gnu-gcc" ]]; then
+        if [[ ! -x "${_GCC_INSTALL_DIR}/bin/${_GCC_OFFICIAL_TRIPLE}-gcc" ]]; then
             echo "[toolchain] ERROR: gcc binary not found after extraction." >&2
             return 1
         fi
         echo "[toolchain] GCC ${_GCC_VER} aarch64 toolchain ready."
     fi
 
-    export CROSS_COMPILE="aarch64-none-linux-gnu-"
     export GCC_TOOLCHAIN_DIR="${_GCC_INSTALL_DIR}"
+    export GCC_TOOLCHAIN_URL="${_GCC_URL}"
+    export CROSS_COMPILE="${CROSS_COMPILE:-${_GCC_OFFICIAL_TRIPLE}-}"
+    export CROSS_COMPILE_COMPAT="${_GCC_COMPAT_TRIPLE}-"
 
-    # Add toolchain bin to PATH (avoid duplicates)
-    case ":${PATH}:" in
-        *":${_GCC_INSTALL_DIR}/bin:"*) ;;
-        *) export PATH="${_GCC_INSTALL_DIR}/bin:${PATH}" ;;
-    esac
+    sdk_prepend_path "${_GCC_INSTALL_DIR}/bin"
+    sdk_setup_toolchain_compat || return 1
 }
 
 sdk_setup_toolchain
 # ── end toolchain setup ─────────────────────────────────────────────────
+
+# ── GCC 13.2 arm-none-eabi toolchain for RK3399 M0 firmware ────────────
+# RK3399 ATF builds a separate Cortex-M0 firmware blob and expects the
+# `arm-none-eabi-*` toolchain family. Keep this toolchain local to the SDK,
+# just like the AArch64 toolchain above, so users do not need a host-global
+# installation.
+_M0_GCC_VER="${SDK_M0_GCC_VER:-13.2.rel1}"
+_M0_GCC_OFFICIAL_TRIPLE="arm-none-eabi"
+_M0_GCC_TOOLCHAIN_NAME="arm-gnu-toolchain-${_M0_GCC_VER}-x86_64-${_M0_GCC_OFFICIAL_TRIPLE}"
+_M0_GCC_TARBALL="${_M0_GCC_TOOLCHAIN_NAME}.tar.xz"
+_M0_GCC_URL="https://developer.arm.com/-/media/files/downloads/gnu/${_M0_GCC_VER}/binrel/${_M0_GCC_TARBALL}"
+# The archive extracts with "Rel1" (capital R) instead of "rel1".
+_M0_GCC_EXTRACT_DIR="arm-gnu-toolchain-13.2.Rel1-x86_64-${_M0_GCC_OFFICIAL_TRIPLE}"
+_M0_GCC_INSTALL_DIR="${TOOLS_DIR}/${_M0_GCC_EXTRACT_DIR}"
+
+sdk_setup_m0_toolchain() {
+    if [[ -x "${_M0_GCC_INSTALL_DIR}/bin/${_M0_GCC_OFFICIAL_TRIPLE}-gcc" ]]; then
+        echo "[toolchain] GCC ${_M0_GCC_VER} arm-none-eabi toolchain found."
+    else
+        echo "[toolchain] GCC ${_M0_GCC_VER} arm-none-eabi toolchain not found, setting up..."
+        echo "[toolchain] Download URL: ${_M0_GCC_URL}"
+
+        if [[ ! -f "${TOOLS_DIR}/${_M0_GCC_TARBALL}" ]]; then
+            echo "[toolchain] Downloading ${_M0_GCC_TARBALL} ..."
+            sdk_download_file "${_M0_GCC_URL}" "${TOOLS_DIR}/${_M0_GCC_TARBALL}" || return 1
+        fi
+
+        echo "[toolchain] Extracting ${_M0_GCC_TARBALL} ..."
+        tar -xf "${TOOLS_DIR}/${_M0_GCC_TARBALL}" -C "${TOOLS_DIR}" || {
+            echo "[toolchain] ERROR: extraction failed." >&2
+            return 1
+        }
+
+        if [[ ! -x "${_M0_GCC_INSTALL_DIR}/bin/${_M0_GCC_OFFICIAL_TRIPLE}-gcc" ]]; then
+            echo "[toolchain] ERROR: M0 gcc binary not found after extraction." >&2
+            return 1
+        fi
+        echo "[toolchain] GCC ${_M0_GCC_VER} arm-none-eabi toolchain ready."
+    fi
+
+    export M0_GCC_TOOLCHAIN_DIR="${_M0_GCC_INSTALL_DIR}"
+    export M0_GCC_TOOLCHAIN_URL="${_M0_GCC_URL}"
+    export M0_CROSS_COMPILE="${M0_CROSS_COMPILE:-${_M0_GCC_OFFICIAL_TRIPLE}-}"
+
+    sdk_prepend_path "${_M0_GCC_INSTALL_DIR}/bin"
+}
+
+sdk_setup_m0_toolchain
+# ── end M0 toolchain setup ──────────────────────────────────────────────
 
 sdk_use_current_layout() {
     export ATF_DIR="${ATF_DIR:-${SDK_TOP}/boot/arm-trusted-firmware}"
@@ -147,7 +240,12 @@ BUILDROOT_DIR=${BUILDROOT_DIR}
 TOOLS_DIR=${TOOLS_DIR}
 SDK_OUTPUT_DIR=${SDK_OUTPUT_DIR}
 CROSS_COMPILE=${CROSS_COMPILE}
+CROSS_COMPILE_COMPAT=${CROSS_COMPILE_COMPAT}
 GCC_TOOLCHAIN_DIR=${GCC_TOOLCHAIN_DIR}
+GCC_TOOLCHAIN_URL=${GCC_TOOLCHAIN_URL}
+M0_CROSS_COMPILE=${M0_CROSS_COMPILE}
+M0_GCC_TOOLCHAIN_DIR=${M0_GCC_TOOLCHAIN_DIR}
+M0_GCC_TOOLCHAIN_URL=${M0_GCC_TOOLCHAIN_URL}
 EOF
 }
 
